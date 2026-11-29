@@ -9,12 +9,13 @@ import {
   Package,
   Receipt,
   RefreshCw,
+  Settings,
   ShoppingBag,
   Users,
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { getAdminSession, onAdminSessionChange, signOutAdmin } from '../../lib/admin-auth';
+import { getAdminName, getAdminSession, onAdminSessionChange, signOutAdmin } from '../../lib/admin-auth';
 import { SHOP } from '../../lib/policy';
 import { computeCustomers } from './admin-analytics';
 import { AdminLogin } from './AdminLogin';
@@ -24,10 +25,12 @@ import { DataSyncTab } from './DataSyncTab';
 import { ExpensesTab } from './ExpensesTab';
 import { InventoryTab } from './InventoryTab';
 import { OrdersTab } from './OrdersTab';
+import { NamePrompt } from './NamePrompt';
 import { OverviewTab } from './OverviewTab';
+import { SettingsTab } from './SettingsTab';
 import { useAdminData } from './useAdminData';
 
-type AdminTabId = 'overview' | 'orders' | 'custom' | 'inventory' | 'customers' | 'expenses' | 'sync';
+type AdminTabId = 'overview' | 'orders' | 'custom' | 'inventory' | 'customers' | 'expenses' | 'sync' | 'settings';
 
 interface TabDefinition {
   id: AdminTabId;
@@ -44,7 +47,7 @@ type SessionState = Session | null | undefined;
 const BOTTOM_BAR_IDS: readonly AdminTabId[] = ['overview', 'orders', 'inventory', 'custom'];
 
 /** Tabs already restyled for the dark shell. The rest still sit on a temporary light panel. */
-const DARK_TAB_IDS: readonly AdminTabId[] = ['overview', 'orders', 'custom'];
+const DARK_TAB_IDS: readonly AdminTabId[] = ['overview', 'orders', 'custom', 'settings'];
 
 const LOGO_PRIMARY = '/assets/assalafy-logo.webp';
 const LOGO_FALLBACK = '/assets/assalafy-mark.webp';
@@ -126,7 +129,10 @@ function BottomBarButton({ label, icon: Icon, isActive, onClick }: BottomBarButt
   );
 }
 
-function AdminWorkspace({ email }: { email: string }) {
+function AdminWorkspace({ session }: { session: Session }) {
+  const email = session.user.email ?? 'admin';
+  const adminName = getAdminName(session);
+  const [isWelcomeOpen, setIsWelcomeOpen] = useState(adminName === null);
   const data = useAdminData();
   const [activeTab, setActiveTab] = useState<AdminTabId>('overview');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -146,7 +152,8 @@ function AdminWorkspace({ email }: { email: string }) {
     { id: 'inventory', label: 'Inventory', shortLabel: 'Stock', icon: Package, count: data.products.length },
     { id: 'customers', label: 'Customers', shortLabel: 'Customers', icon: Users, count: customers.length },
     { id: 'expenses', label: 'Expenses', shortLabel: 'Expenses', icon: Receipt, count: data.expenses.length },
-    { id: 'sync', label: 'Data and sync', shortLabel: 'Data', icon: Database },
+        { id: 'sync', label: 'Data and sync', shortLabel: 'Data', icon: Database },
+    { id: 'settings', label: 'Settings', shortLabel: 'Settings', icon: Settings },
   ];
 
   const bottomTabs = BOTTOM_BAR_IDS.flatMap((id) => tabs.filter((tab) => tab.id === id));
@@ -180,6 +187,7 @@ function AdminWorkspace({ email }: { email: string }) {
             products={data.products}
             isLoading={data.isLoading}
             onNavigate={selectTab}
+            adminName={adminName}
           />
         );
       case 'orders':
@@ -200,11 +208,15 @@ function AdminWorkspace({ email }: { email: string }) {
         return <ExpensesTab expenses={data.expenses} source={data.sources.expenses} onChanged={data.refresh} />;
       case 'sync':
         return <DataSyncTab products={data.products} sources={data.sources} />;
+      case 'settings':
+        return <SettingsTab session={session} />;
     }
   };
 
   return (
     <div className="min-h-screen bg-gunmetal-950 text-titanium-200">
+          {isWelcomeOpen && <NamePrompt onClose={() => setIsWelcomeOpen(false)} />}
+
       {/* Desktop sidebar */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-gunmetal-800 bg-gunmetal-900 lg:flex">
         <div className="flex items-center gap-3 border-b border-gunmetal-800 px-5 py-5">
@@ -391,5 +403,5 @@ export function AdminDashboard() {
     return <AdminLogin />;
   }
 
-  return <AdminWorkspace email={session.user.email ?? 'admin'} />;
+ return <AdminWorkspace session={session} />;
 }

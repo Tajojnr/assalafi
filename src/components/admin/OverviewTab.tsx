@@ -14,6 +14,7 @@ interface OverviewTabProps {
   expenses: readonly Expense[];
   products: readonly Product[];
   isLoading?: boolean;
+  adminName?: string | null;
   onNavigate: (tab: OverviewTarget) => void;
 }
 
@@ -107,13 +108,14 @@ export function OverviewTab({
   expenses,
   products,
   isLoading = false,
+  adminName = null,
   onNavigate
 }: OverviewTabProps) {
   const analytics = useMemo(() => computeAnalytics(orders, expenses), [orders, expenses]);
   const customers = useMemo(() => computeCustomers(orders), [orders]);
   const briefing = useMemo(
-    () => buildMorningBriefing(analytics, products, customOrders),
-    [analytics, products, customOrders]
+() => buildMorningBriefing(analytics, products, customOrders, adminName),
+  [analytics, products, customOrders, adminName]
   );
   const parsed = useMemo(() => parseBriefing(briefing, analytics), [briefing, analytics]);
 

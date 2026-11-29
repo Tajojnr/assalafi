@@ -66,7 +66,8 @@ export function computeCustomers(orders: readonly Order[]): CustomerRecord[] {
 export function buildMorningBriefing(
   analytics: StoreAnalytics,
   products: readonly Product[],
-  customOrders: readonly CustomOrder[]
+  customOrders: readonly CustomOrder[],
+  adminName: string | null = null
 ): string {
   const soldOut = products.filter((product) => product.stockCount === 0).length;
   const awaitingPrice = products.filter((product) => product.price === null).length;
@@ -81,7 +82,7 @@ export function buildMorningBriefing(
   });
 
   const lines = [
-    `Assalamu alaykum. Daily report for ${SHOP.name}, ${date}:`,
+    `${adminName ? `Welcome, ${adminName}. ` : ''}Assalamu alaykum. Daily report for ${SHOP.name}, ${date}:`,
     `- Verified sales: ${formatNaira(analytics.totalRevenue)}.`,
     analytics.pendingCount > 0
       ? `- Awaiting payment: ${analytics.pendingCount} order(s) worth ${formatNaira(analytics.pendingRevenue)}.`

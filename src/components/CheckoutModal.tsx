@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react';
-import type { FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { CartItem, Order } from '../types';
 import { getCartTotal } from '../lib/cart';
 import { PRICE_ON_REQUEST, formatNaira } from '../lib/format';
@@ -8,6 +7,13 @@ import { addOrder } from '../lib/storage';
 import { insertOrderToDB, isSupabaseConfigured } from '../lib/supabase';
 import { toWhatsappNumber } from './admin/contact';
 
+/** Time the confirmation stays on screen before WhatsApp opens. */
+const REDIRECT_DELAY_MS = 1500;
+
+const FIELD =
+  'mt-1.5 w-full rounded-lg border border-gunmetal-600 bg-gunmetal-800 px-3.5 py-3 text-base text-titanium-100 placeholder:text-titanium-500 focus:border-amber-glow focus:outline-none sm:text-sm';
+const LABEL = 'block text-sm font-medium text-titanium-300';
+
 interface CheckoutModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -15,16 +21,19 @@ interface CheckoutModalProps {
   onClearCart: () => void;
 }
 
-const FIELD =
-  'mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-900 focus:border-neutral-900 focus:outline-none';
-const LABEL = 'block text-sm font-medium text-neutral-700';
-
 function newOrderNumber(): string {
   return `AS-${Math.floor(100000 + Math.random() * 900000)}`;
 }
 
 function buildWhatsappMessage(order: Order): string {
-  const lines = order.items.map((item) => `- ${item.product.name} (x${item.quantity})`).join('\n');
+  const lines = order.items
+    .map(({ product, quantity }) => {
+      const lineTotal =
+        product.price !== null ? formatNaira(product.price * quantity) : PRICE_ON_REQUEST;
+      return `- ${product.name} x${quantity}: ${lineTotal}`;
+    })
+    .join('\n');
+
   return (
     `Assalamu alaykum ${SHOP.name}.\n` +
     `I placed order ${order.orderNumber}.\n\n` +
@@ -46,29 +55,29 @@ export function CheckoutModal({ isOpen, onClose, items, onClearCart }: CheckoutM
   const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
   const [completedOrder, setCompletedOrder] = useState<Order | null>(null);
 
+  const redirectTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
   const total = getCartTotal(items);
   const hasUnpricedItem = items.some((item) => item.product.price === null);
 
-  const handleClose = () => {
+  const closeAndReset = useCallback(() => {
+    clearTimeout(redirectTimer.current);
     setCompletedOrder(null);
     setError('');
     setFallbackUrl(null);
     onClose();
-  };
+  }, [onClose]);
+
+  useEffect(() => () => clearTimeout(redirectTimer.current), []);
 
   useEffect(() => {
     if (!isOpen) return;
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !isSubmitting) {
-        setCompletedOrder(null);
-        setError('');
-        setFallbackUrl(null);
-        onClose();
-      }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !isSubmitting) closeAndReset();
     };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [isOpen, isSubmitting, onClose]);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, isSubmitting, closeAndReset]);
 
   if (!isOpen) return null;
 
@@ -102,8 +111,9 @@ export function CheckoutModal({ isOpen, onClose, items, onClearCart }: CheckoutM
       items: items.map((item) => ({ ...item })),
       totalAmount: total,
       status: 'PENDING_PAYMENT',
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
     };
+    const orderUrl = whatsappUrl(buildWhatsappMessage(order));
 
     setIsSubmitting(true);
     setError('');
@@ -113,9 +123,9 @@ export function CheckoutModal({ isOpen, onClose, items, onClearCart }: CheckoutM
       const saved = await insertOrderToDB(order).catch(() => false);
       if (!saved) {
         setError(
-          'We could not record your order online. Try again, or send the order to the shop on WhatsApp.'
+          'We could not record your order online. Try again, or send the order to the shop on WhatsApp.',
         );
-        setFallbackUrl(whatsappUrl(buildWhatsappMessage(order)));
+        setFallbackUrl(orderUrl);
         setIsSubmitting(false);
         return;
       }
@@ -125,13 +135,16 @@ export function CheckoutModal({ isOpen, onClose, items, onClearCart }: CheckoutM
     onClearCart();
     setCompletedOrder(order);
     setIsSubmitting(false);
+
+    // Same-tab navigation is not blocked by popup blockers, unlike window.open after an await.
+    redirectTimer.current = setTimeout(() => window.location.assign(orderUrl), REDIRECT_DELAY_MS);
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-gunmetal-950/85 p-4 backdrop-blur-sm"
       onClick={() => {
-        if (!isSubmitting) handleClose();
+        if (!isSubmitting) closeAndReset();
       }}
     >
       <div
@@ -139,49 +152,49 @@ export function CheckoutModal({ isOpen, onClose, items, onClearCart }: CheckoutM
         aria-modal="true"
         aria-labelledby="checkout-title"
         onClick={(event) => event.stopPropagation()}
-        className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-xl sm:p-8"
+        className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-gunmetal-700 bg-gunmetal-900 p-6 text-titanium-100 shadow-2xl sm:p-8"
       >
         <button
           type="button"
-          onClick={handleClose}
+          onClick={closeAndReset}
           disabled={isSubmitting}
           aria-label="Close checkout"
-          className="absolute right-4 top-4 rounded-lg border border-neutral-300 px-3 py-1.5 text-sm text-neutral-700 hover:border-neutral-900 disabled:opacity-40"
+          className="absolute right-4 top-4 rounded-lg border border-gunmetal-600 px-3 py-1.5 text-sm text-titanium-300 transition-colors hover:border-titanium-300 hover:text-titanium-100 disabled:opacity-40"
         >
           Close
         </button>
 
         {completedOrder === null ? (
           <div>
-            <h2 id="checkout-title" className="pr-20 text-lg font-semibold text-neutral-900">
+            <h2 id="checkout-title" className="pr-20 text-lg font-semibold text-titanium-100">
               Checkout
             </h2>
-            <p className="mt-1 text-sm text-neutral-600">
+            <p className="mt-1 text-sm text-titanium-400">
               Your order goes to {SHOP.name}, then you confirm it with the shop on WhatsApp.
             </p>
 
-            <ul className="mt-5 max-h-44 divide-y divide-neutral-100 overflow-y-auto rounded-lg border border-neutral-200 px-3.5">
+            <ul className="mt-5 max-h-44 divide-y divide-gunmetal-800 overflow-y-auto rounded-lg border border-gunmetal-700 bg-gunmetal-950/40 px-3.5">
               {items.map((item) => (
                 <li key={item.product.id} className="flex justify-between gap-3 py-2.5 text-sm">
-                  <span className="min-w-0 truncate text-neutral-900">
+                  <span className="min-w-0 truncate text-titanium-100">
                     {item.quantity} x {item.product.name}
                   </span>
-                  <span className="flex-shrink-0 text-neutral-700">
+                  <span className="flex-shrink-0 text-titanium-300">
                     {item.product.price !== null
                       ? formatNaira(item.product.price * item.quantity)
                       : PRICE_ON_REQUEST}
                   </span>
                 </li>
               ))}
-              <li className="flex justify-between py-2.5 text-sm font-semibold text-neutral-900">
+              <li className="flex justify-between py-2.5 text-sm font-semibold text-titanium-100">
                 <span>Total</span>
-                <span>{formatNaira(total)}</span>
+                <span className="text-amber-glow">{formatNaira(total)}</span>
               </li>
             </ul>
 
             {hasUnpricedItem && (
-              <p className="mt-3 text-sm text-red-700">
-                An item in your cart has no price yet. Remove it, or ask the shop about it on WhatsApp.
+              <p className="mt-3 text-sm text-status-danger">
+                An item in your bag has no price yet. Remove it, or ask the shop about it on WhatsApp.
               </p>
             )}
 
@@ -194,9 +207,10 @@ export function CheckoutModal({ isOpen, onClose, items, onClearCart }: CheckoutM
                   id="checkout-name"
                   type="text"
                   autoComplete="name"
+                  autoFocus
                   value={name}
-                  onChange={(e) => {
-                    setName(e.target.value);
+                  onChange={(event) => {
+                    setName(event.target.value);
                     setError('');
                   }}
                   className={FIELD}
@@ -213,8 +227,8 @@ export function CheckoutModal({ isOpen, onClose, items, onClearCart }: CheckoutM
                   autoComplete="tel"
                   placeholder="e.g. 08012345678"
                   value={phone}
-                  onChange={(e) => {
-                    setPhone(e.target.value);
+                  onChange={(event) => {
+                    setPhone(event.target.value);
                     setError('');
                   }}
                   className={FIELD}
@@ -231,22 +245,22 @@ export function CheckoutModal({ isOpen, onClose, items, onClearCart }: CheckoutM
                   autoComplete="street-address"
                   placeholder="House number, street, town and state"
                   value={address}
-                  onChange={(e) => {
-                    setAddress(e.target.value);
+                  onChange={(event) => {
+                    setAddress(event.target.value);
                     setError('');
                   }}
                   className={FIELD}
                 />
               </div>
 
-              <div role="alert" aria-live="polite" className="min-h-5 space-y-2 text-sm text-red-700">
+              <div role="alert" aria-live="polite" className="min-h-5 space-y-2 text-sm text-status-danger">
                 {error !== '' && <p>{error}</p>}
                 {fallbackUrl !== null && (
                   <a
                     href={fallbackUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-block underline underline-offset-2"
+                    className="inline-block text-amber-glow underline underline-offset-2"
                   >
                     Send this order on WhatsApp instead
                   </a>
@@ -256,7 +270,7 @@ export function CheckoutModal({ isOpen, onClose, items, onClearCart }: CheckoutM
               <button
                 type="submit"
                 disabled={isSubmitting || items.length === 0 || hasUnpricedItem}
-                className="w-full rounded-lg bg-neutral-900 px-4 py-3 text-sm font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                className="w-full rounded-lg bg-amber-glow px-4 py-3 text-sm font-bold text-gunmetal-950 transition-colors hover:bg-amber-hover disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {isSubmitting ? 'Placing order...' : 'Place order'}
               </button>
@@ -264,47 +278,50 @@ export function CheckoutModal({ isOpen, onClose, items, onClearCart }: CheckoutM
           </div>
         ) : (
           <div>
-            <h2 id="checkout-title" className="pr-20 text-lg font-semibold text-neutral-900">
+            <h2 id="checkout-title" className="pr-20 text-lg font-semibold text-titanium-100">
               Order {completedOrder.orderNumber} placed
             </h2>
-            <p className="mt-1 text-sm text-neutral-600">
-              Send it on WhatsApp so the shop can confirm your order.
+            <p className="mt-1 text-sm text-titanium-400" role="status">
+              Opening WhatsApp so the shop can confirm your order. If it does not open, use the
+              button below.
             </p>
 
-            <dl className="mt-5 space-y-2 rounded-lg bg-neutral-50 p-4 text-sm">
+            <dl className="mt-5 space-y-2 rounded-lg border border-gunmetal-700 bg-gunmetal-950/40 p-4 text-sm">
               <div className="flex justify-between gap-3">
-                <dt className="text-neutral-600">Name</dt>
-                <dd className="text-right font-medium text-neutral-900">{completedOrder.customerName}</dd>
+                <dt className="text-titanium-400">Name</dt>
+                <dd className="text-right font-medium text-titanium-100">
+                  {completedOrder.customerName}
+                </dd>
               </div>
               <div className="flex justify-between gap-3">
-                <dt className="text-neutral-600">Phone</dt>
-                <dd className="text-right font-medium text-neutral-900">{completedOrder.customerPhone}</dd>
+                <dt className="text-titanium-400">Phone</dt>
+                <dd className="text-right font-medium text-titanium-100">
+                  {completedOrder.customerPhone}
+                </dd>
               </div>
               <div className="flex justify-between gap-3">
-                <dt className="text-neutral-600">Total</dt>
-                <dd className="text-right font-medium text-neutral-900">
+                <dt className="text-titanium-400">Total</dt>
+                <dd className="text-right font-medium text-amber-glow">
                   {formatNaira(completedOrder.totalAmount)}
                 </dd>
               </div>
               <div className="flex justify-between gap-3">
-                <dt className="text-neutral-600">Status</dt>
-                <dd className="text-right font-medium text-neutral-900">Awaiting confirmation</dd>
+                <dt className="text-titanium-400">Status</dt>
+                <dd className="text-right font-medium text-titanium-100">Awaiting confirmation</dd>
               </div>
             </dl>
 
             <div className="mt-5 flex flex-col gap-2.5">
               <a
                 href={whatsappUrl(buildWhatsappMessage(completedOrder))}
-                target="_blank"
-                rel="noreferrer"
-                className="rounded-lg bg-neutral-900 px-4 py-3 text-center text-sm font-medium text-white hover:opacity-90"
+                className="rounded-lg bg-amber-glow px-4 py-3 text-center text-sm font-bold text-gunmetal-950 transition-colors hover:bg-amber-hover"
               >
-                Send order on WhatsApp
+                Open WhatsApp now
               </a>
               <button
                 type="button"
-                onClick={handleClose}
-                className="rounded-lg border border-neutral-300 px-4 py-2.5 text-sm text-neutral-900 hover:border-neutral-900"
+                onClick={closeAndReset}
+                className="rounded-lg border border-gunmetal-600 px-4 py-2.5 text-sm text-titanium-300 transition-colors hover:border-titanium-300 hover:text-titanium-100"
               >
                 Back to the store
               </button>
