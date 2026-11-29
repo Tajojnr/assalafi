@@ -1,0 +1,20 @@
+{
+  "id": "/",
+  "short_name": "As-salafi",
+  "name": "As-salafi Gadgets",
+  "description": "Used gaming laptops and gadgets in Kaduna, with condition notes on every listing.",
+  "icons": [
+    {
+      "src": "/assets/assalafy-mark.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any"
+    }
+  ],
+  "start_url": "/",
+  "scope": "/",
+  "background_color": "#07090D",
+  "theme_color": "#07090D",
+  "display": "standalone",
+  "orientation": "any"
+}
