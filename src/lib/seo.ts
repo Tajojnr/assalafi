@@ -16,6 +16,7 @@ export interface PageMeta {
 }
 
 const SITE_TITLE = `${SHOP.name}, Kaduna`;
+const DEFAULT_IMAGE = `${SHOP.url}/icons/og-image.png`;
 const MAX_DESCRIPTION = 160;
 
 const absolute = (path: string): string => `${SHOP.url}${path}`;
@@ -45,6 +46,11 @@ function productImage(product: Product): string | undefined {
 
 /** Decides the title, description and indexing for a route. Pure, so the prerender script can reuse it. */
 export function getPageMeta(route: Route, products: readonly Product[]): PageMeta {
+  const meta = getRouteMeta(route, products);
+  return { ...meta, image: meta.image ?? DEFAULT_IMAGE };
+}
+
+function getRouteMeta(route: Route, products: readonly Product[]): PageMeta {
   switch (route.name) {
     case 'home':
       return {
